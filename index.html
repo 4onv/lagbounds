@@ -78,6 +78,8 @@ textarea{font:15px/1.55 Consolas,monospace;display:block;width:100%;white-space:
 <label>Max delay (s)<input inputmode="decimal" id="max" value="20" required></label>
 <label>Signal tolerance<input inputmode="decimal" id="tolerance" value="0" required></label>
 <button>Apply</button>
+<label style="grid-column:1/-1">Before the first input
+<select id="history"><option value="hold">Hold first level</option><option value="common">Unknown · common coverage only</option></select></label>
 <div id="message" role="alert"></div>
 </form>
 </section>
@@ -95,9 +97,9 @@ textarea{font:15px/1.55 Consolas,monospace;display:block;width:100%;white-space:
 <p>The marker shows the tested delay. Choose a range to test its right endpoint. A round bracket excludes the endpoint.</p>
 </section>
 <section class="area">
-<div class="row"><h2>Sample evidence</h2><select aria-label="Show readings" id="filter"><option value="all">All rows</option><option value="miss">Misses only</option><option value="seen">Observed rows</option></select></div>
+<div class="row"><h2>Sample evidence</h2><select aria-label="Show readings" id="filter"><option value="all">All rows</option><option value="miss">Misses only</option><option value="seen">Scored rows</option><option value="excluded">Excluded by history</option></select></div>
 <div class="scroll" tabindex="0" role="region" aria-label="Predictions by line"><table><thead><tr><th>CSV line</th><th>Time (s)</th><th>Input</th><th>Observed</th><th>Predicted</th><th>Input line</th><th>Result</th></tr></thead><tbody id="rows"></tbody></table></div>
-<p>Prior means the first input is assumed to extend before the log. A blank observation is skipped.</p>
+<p>Prior uses the first input before the log. Unknown history excludes observed rows earlier than the start plus maximum delay for all candidates. A blank observation is skipped.</p>
 </section>
 </main>
 <footer>Local calculation · Unity gain, pure delay, piecewise constant input. No estimate of plant dynamics or controller tuning. <a href="https://github.com/4onv/lagbounds#assumptions">Assumptions and CSV format</a></footer>
@@ -167,13 +169,19 @@ function chart(){
     label(left-12,y(v)+4,text(v),'end');
   }
   for(const [lag,color] of [[0,'#7b8fa6'],[report.delay,'#2456bf']]){
-    let path='M'+left+' '+y(trace[0].input);
+    const begin=report.history==='common'?(Math.round(start*1e6)+Math.round(lag*1e6))/1e6:start;
+    let path='M'+x(begin)+' '+y(trace[0].input);
     for(let i=1;i<trace.length;i++){
       const at=(Math.round(trace[i].time*1e6)+Math.round(lag*1e6))/1e6;
       if(at>end)break;
       if(trace[i].input!==trace[i-1].input)path+=' H'+x(at)+' V'+y(trace[i].input);
     }
     add('path',{d:path+' H'+right,stroke:color,'stroke-width':lag===0?3:3.5,fill:'none','stroke-linejoin':'round'});
+  }
+  if(report.history==='common'){
+    for(const r of trace.filter(row=>row.excluded)){
+      add('circle',{cx:x(r.time),cy:y(r.observed),r:4,fill:'white',stroke:'#66788c','stroke-width':1.5});
+    }
   }
   const observed=trace.filter(r=>r.match!==null).sort((a,b)=>Number(b.match)-Number(a.match));
   for(const r of observed){
@@ -194,9 +202,10 @@ function table(){
   const body=$('rows');body.replaceChildren();
   for(const r of report.trace){
     if($('filter').value==='miss'&&r.match!==false||$('filter').value==='seen'&&r.match===null)continue;
+    if($('filter').value==='excluded'&&!r.excluded)continue;
     const tr=body.insertRow();
     if(r.match===false)tr.className='bad';
-    for(const v of [r.line,r.time,r.input,r.observed??'—',r.predicted,r.prehistory?'Prior':r.sourceLine,r.match===null?'Skipped':r.match?'Match':'Miss'])
+    for(const v of [r.line,r.time,r.input,r.observed??'—',r.predicted??'—',r.sourceLine===null?'—':r.prehistory?'Prior':r.sourceLine,r.excluded?'Excluded':r.match===null?'Skipped':r.match?'Match':'Miss'])
       tr.insertCell().textContent=v;
   }
   if(!body.rows.length){const c=body.insertRow().insertCell();c.colSpan=7;c.textContent='No rows match this filter.'}
@@ -211,16 +220,17 @@ function display(raw,opts){
   data=raw;report=r;
   const clean=raw.replace(/^\uFEFF/,'').replaceAll('\r','').trimEnd();
   const source=clean===demo?'Synthetic step':clean===pulses?'Synthetic pulses':'Imported or edited CSV';
-  $('source').textContent=source+' · '+r.observations+' observations';
+  $('source').textContent=source+' · '+r.observations+' scored'+(r.history==='common'?' · '+r.excluded+' excluded · from '+r.coverageStart+' s':'');
   $('verdict').textContent=r.delay+' s '+(r.failed?'conflicts with the trace':'fits the trace');
   const first=r.trace.find(row=>row.match===false);
-  $('explain').textContent=first?r.failed+' missed. At '+first.time+' s, expected '+first.predicted+' and observed '+first.observed+'.':'Every observed output matches within ±'+r.tolerance+'.';
+  $('explain').textContent=first?r.failed+' missed. At '+first.time+' s, expected '+first.predicted+' and observed '+first.observed+'.':'Every scored observation matches within ±'+r.tolerance+'.';
   $('caption').textContent='The model shifts the input by '+r.delay+' s. Dots and diamonds show the logged output samples. Absolute tolerance ±'+r.tolerance+'.';
+  if(r.history==='common')$('caption').textContent+=' Hollow circles are excluded for all delays.';
   $('ranges').textContent=r.bestMisses?'Closest delays · '+r.bestMisses+' missed':'Compatible delays';
   $('meaning').textContent=r.bestMisses?'No delay fits every observation in this search. The highlighted delays have the fewest misses.':
     r.compatible.length===1&&r.compatible[0].from===0&&r.compatible[0].includeFrom&&r.compatible[0].to===r.max?
     'Every delay in this search fits. The trace does not narrow the range.':
-    'All observations agree throughout the highlighted set. Delays outside the search range were not tested.';
+    'All scored observations agree throughout the highlighted set. Delays outside the search range were not tested.';
   for(const id of ['choices','rail','ticks'])$(id).replaceChildren();
   for(const id of ['choices','rail'])$(id).classList.toggle('bad',!!r.bestMisses);
   for(const b of r.closest){
@@ -235,7 +245,7 @@ function display(raw,opts){
   for(let i=0;i<=4;i++){
     const t=document.createElement('span');t.textContent=+(r.max*i/4).toPrecision(6)+' s';$('ticks').append(t);
   }
-  for(const k of ['delay','max','tolerance'])$(k).value=r[k];
+  for(const k of ['delay','max','tolerance','history'])$(k).value=r[k];
   $('message').textContent='';$('filter').value='all';
   download('csv',LagBounds.csv(r),'text/csv');
   download('json',JSON.stringify({...r,source},null,2),'application/json');
@@ -244,7 +254,7 @@ function display(raw,opts){
 $('controls').oninput=()=>{$('message').textContent='Changes pending. Downloads use the applied settings.'};
 $('controls').onsubmit=e=>{
   e.preventDefault();
-  try{display(data,{delay:$('delay').value,max:$('max').value,tolerance:$('tolerance').value})}
+  try{display(data,{delay:$('delay').value,max:$('max').value,tolerance:$('tolerance').value,history:$('history').value})}
   catch(err){$('message').textContent='Previous results kept. '+err.message}
 };
 $('filter').onchange=table;

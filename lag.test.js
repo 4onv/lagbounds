@@ -122,3 +122,38 @@ test('the browser loads its engine before analysis and embeds both sample files'
   const script=html.indexOf('<script src="lag.js"></script>');
   assert.ok(script>=0 && script<html.indexOf('LagBounds.analyze('));
 });
+
+test('common coverage is inclusive, with a fixed denominator across probes',()=>{
+  for(const delay of [0,4,10,12]){
+    const r=analyze(demo,{history:'common',max:12,delay});
+    assert.equal(r.coverageStart,12);
+    assert.equal(r.observations,7);
+    assert.equal(r.excluded,4);
+    assert.equal(r.trace[4].excluded,false);
+    assert.equal(r.trace.filter(x=>x.match!==null).length,7);
+    assert.equal(r.trace[0].predicted,delay===0?0:null);
+    assert.equal(r.trace[0].sourceLine,delay===0?2:null);
+    assert.equal(r.trace[0].match,null);
+    assert.equal(r.failed,r.trace.filter(x=>x.match===false).length);
+  }
+});
+test('excluded measurements never distort scoring and earlier input steps still matter',()=>{
+  const data=input('50.1,0,9','51,1,','52.1,1,0','52.5,1,1');
+  const r=analyze(data,{delay:1.2,max:2,history:'common'});
+  assert.deepEqual(spans(r),[[1.1,false,1.5]]);
+  assert.equal(r.failed,0);
+  assert.equal(r.excluded,1);
+  assert.equal(r.trace[1].excluded,false);
+  assert.deepEqual(spans(analyze(data,{max:2,delay:1.2})),[]);
+  assert.match(csv(r),/prehistory,excluded/);
+  assert.doesNotMatch(csv(analyze(demo)),/excluded/);
+});
+test('reject invalid policy and empty common coverage',()=>{
+  assert.throws(()=>analyze(pulses,{history:'common'}),/No observations/);
+  assert.throws(()=>analyze(demo,{history:'other'}),/history/);
+});
+test('CLI uses the same eligible samples for the report and the check',()=>{
+  const result=spawnSync(process.execPath,['lag.js','demo.csv','--history=common','--delay=15','--check'],{cwd:__dirname,encoding:'utf8'});
+  assert.equal(result.status,0);
+  assert.equal(JSON.parse(result.stdout).excluded,7);
+});
