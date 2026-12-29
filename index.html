@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LagBounds · Pure delay trace review</title>
+<style>
+*{box-sizing:border-box}
+:root{font:16px/1.45 "Segoe UI",Arial,sans-serif;color:#162944;background:#eff3f8;--ink:#162944;--muted:#475d77;--line:#d6e0ed;--blue:#2456bf;--red:#b13619;--green:#006652}
+body{margin:0}
+header,footer,main{width:min(94%,1160px);margin:auto}
+header,.row,nav,.legend{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.row{justify-content:space-between}
+header{padding:22px 0}
+h1{font-size:26px;letter-spacing:-1px;margin:0;display:flex;gap:10px;align-items:center}
+h2{font-size:20px;letter-spacing:-.35px;margin:0}
+button,.btn,input,textarea,select{font:inherit;border-radius:7px;color:var(--ink);border:1px solid #adbed1;padding:9px 13px;background:white;max-width:100%}
+button,.btn,select{font-size:14px;font-weight:600;cursor:pointer;text-decoration:none}
+button:hover,.btn:hover{background:#e3edff}
+.primary,.primary:hover{background:var(--blue);border-color:var(--blue);color:white}
+:focus-visible,.file:focus-within{outline:3px solid #c68617;outline-offset:2px}
+main{background:#fff;border-radius:15px;border:1px solid var(--line);overflow:hidden}
+.head{background:#142b4b;color:white;display:grid;grid-template-columns:1.12fr 1fr;align-items:center;gap:20px;padding:25px 30px}
+#source{color:#c7d9ef;font-size:14px}
+#verdict{font-weight:650;font-size:clamp(24px,3vw,34px);line-height:1.2;letter-spacing:-.8px;margin:6px 0}
+#explain{font-size:15px;color:#e4ecfa}
+form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto;gap:10px;align-items:end}
+form label{font-size:14px;display:grid;gap:6px}
+input{width:100%;min-width:0;font-variant-numeric:tabular-nums}
+form button{background:#adf2dc;color:#133a41;border:0;padding:12px}
+#message{grid-column:1/-1;color:#ffda97;font-size:14px}
+#message:empty{display:none}
+.area{padding:21px 30px}
+.legend{gap:16px;font-size:14px;color:var(--muted)}
+.legend span:before{content:"";display:inline-block;width:23px;height:3px;background:#7b8fa6;vertical-align:middle;margin-right:6px}
+.legend .pred:before{background:#2456bf}
+.legend .obs:before,.legend .miss:before{width:10px;height:10px;border:2px solid white;box-shadow:0 0 0 1px #006652;background:#006652;border-radius:50%}
+.legend .miss:before{background:#b13619;box-shadow:0 0 0 1px #b13619;border-radius:1px;transform:rotate(45deg)}
+#chart{width:100%;height:278px;display:block;margin-top:6px}
+#chart text{font:13px "Segoe UI",sans-serif;fill:#3b526b}
+#chart .annotation{fill:var(--red);font-weight:600}
+small,p,footer,.sub{font-size:14px;color:var(--muted)}
+p{margin:6px 0}
+.bounds{border-top:1px solid var(--line);background:#f7fafc;border-bottom:1px solid var(--line)}
+#choices{display:flex;gap:8px;flex-wrap:wrap;max-height:152px;overflow:auto;padding:4px 3px}
+#choices button{color:var(--green);border-color:#7eb7aa;font-size:18px;background:#e0f5ef;font-variant-numeric:tabular-nums}
+#choices.bad button{color:#903015;background:#fff0ea;border-color:#edbca6}
+#rail{height:18px;position:relative;background:#dce5ef;margin:19px 4px 6px;border-radius:4px}
+#rail span,#rail i{position:absolute;top:0;bottom:0;min-width:2px;border-radius:3px;background:#04806e}
+#rail.bad span{background:#cc573a}
+#rail i{width:3px;top:-6px;bottom:-6px;background:#143056;box-shadow:0 0 0 2px white}
+.axis{font-size:13px;color:var(--muted)}
+.scroll{overflow:auto;max-height:340px;margin-top:12px}
+table{width:100%;text-align:right;font-variant-numeric:tabular-nums;font-size:14px;border-collapse:collapse;white-space:nowrap}
+td,th{padding:9px;border-bottom:1px solid var(--line)}
+th{color:#465d77;position:sticky;top:0;background:#f0f4f9}
+td:last-child,th:last-child{text-align:left;padding-left:22px}
+tr.bad{color:#a43013;background:#fff0ea;font-weight:600}
+footer{padding:18px 0 30px}
+footer a{color:var(--blue)}
+dialog{width:min(94%,750px);border:1px solid var(--line);color:inherit;border-radius:14px;padding:24px}
+dialog::backdrop{background:#142b4bb0}
+textarea{font:15px/1.55 Consolas,monospace;display:block;width:100%;white-space:pre;resize:vertical;margin:16px 0}
+.file{position:relative;overflow:hidden}
+#file{position:absolute;inset:0;opacity:0;cursor:pointer}
+#error{color:var(--red)}
+@media(max-width:930px){.head{grid-template-columns:1fr;padding:22px}.area{padding:18px 20px}}
+@media(max-width:560px){.head{padding:17px;gap:14px}.area{padding:15px}form{grid-template-columns:1fr 1fr}nav{gap:6px}button,.btn{padding:8px 10px}header{padding:12px 0}.legend{gap:10px;font-size:12px}.legend span:before{width:13px}#chart{height:238px}.row{gap:7px}#choices button{font-size:15px}.axis{font-size:12px}.axis span:nth-child(even){display:none}}
+</style>
+<header>
+<h1><svg width="44" height="36" viewBox="0 0 44 36" fill="none" stroke-width="3.5" aria-hidden="true"><path d="M0 24H9V6H31" stroke="#2456bf"/><path d="M10 31H22V13H44" stroke="#008170"/></svg>LagBounds</h1>
+<nav><button id="edit" class="primary">Open or edit CSV</button><a class="btn" download="lag-report.json" id="json">Report JSON</a><a class="btn" download="predictions.csv" id="csv">Predictions CSV</a></nav>
+</header>
+<main>
+<section class="head">
+<div aria-live="polite"><div id="source"></div><div id="verdict"></div><div id="explain"></div></div>
+<form id="controls">
+<label>Test delay (s)<input inputmode="decimal" id="delay" value="10" required></label>
+<label>Max delay (s)<input inputmode="decimal" id="max" value="20" required></label>
+<label>Signal tolerance<input inputmode="decimal" id="tolerance" value="0" required></label>
+<button>Apply</button>
+<div id="message" role="alert"></div>
+</form>
+</section>
+<section class="area">
+<div class="row"><h2>Step response</h2>
+<div class="legend"><span>Input</span><span class="pred">Predicted</span><span class="obs">Matched</span><span class="miss">Missed</span></div></div>
+<svg id="chart" role="img" aria-label="Input and delayed steps with observed output samples. See sample table for readings."></svg>
+<div id="caption" class="sub"></div>
+</section>
+<section class="area bounds">
+<div class="row"><h2 id="ranges"></h2><div id="choices"></div></div>
+<div id="rail" aria-hidden="true"></div>
+<div class="row axis" id="ticks"></div>
+<p id="meaning"></p>
+<p>The marker shows the tested delay. Choose a range to test its right endpoint. A round bracket excludes the endpoint.</p>
+</section>
+<section class="area">
+<div class="row"><h2>Sample evidence</h2><select aria-label="Show readings" id="filter"><option value="all">All rows</option><option value="miss">Misses only</option><option value="seen">Observed rows</option></select></div>
+<div class="scroll" tabindex="0" role="region" aria-label="Predictions by line"><table><thead><tr><th>CSV line</th><th>Time (s)</th><th>Input</th><th>Observed</th><th>Predicted</th><th>Input line</th><th>Result</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p>Prior means the first input is assumed to extend before the log. A blank observation is skipped.</p>
+</section>
+</main>
+<footer>Local calculation · Unity gain, pure delay, piecewise constant input. No estimate of plant dynamics or controller tuning. <a href="https://github.com/4onv/lagbounds#assumptions">Assumptions and CSV format</a></footer>
+<dialog id="editor">
+<div class="row"><h2>Signal trace</h2><button id="cancel">Cancel</button></div>
+<p>Use increasing timestamps in seconds. Enter every input change. Leave observed blank for an unmeasured output. Import keeps your applied delay settings.</p>
+<nav><label class="btn file">Choose CSV<input id="file" type="file" accept=".csv,text/csv"></label><button id="step">Synthetic step</button><button id="pulse">Synthetic pulses</button></nav>
+<textarea id="raw" aria-label="CSV data" spellcheck="false" rows="12"></textarea>
+<p role="alert" id="error"></p><button id="run" class="primary">Review trace</button>
+</dialog>
+<script type="text/plain" id="demo">time_s,input,observed
+0,0,0
+3,1,0
+6,1,0
+9,1,0
+12,1,0
+15,1,0
+18,1,1
+21,1,1
+24,1,1
+27,1,1
+30,1,1</script>
+<script type="text/plain" id="pulses">time_s,input,observed
+0,0,
+1,1,
+4,0,
+9,1,
+13,0,
+18,0,1
+19,0,1</script>
+<script src="lag.js"></script>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const demo=$('demo').textContent, pulses=$('pulses').textContent;
+let data,report;
+function chart(){
+  const svg=$('chart'),w=svg.clientWidth,h=svg.clientHeight;
+  if(!report||!w)return;
+  svg.replaceChildren();
+  const add=(tag,attrs,text)=>{
+    const o=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    for(const [k,v] of Object.entries(attrs))o.setAttribute(k,v);
+    if(text!==undefined)o.textContent=text;
+    svg.append(o);
+  };
+  const trace=report.trace,values=trace.flatMap(r=>r.observed===null?[r.input]:[r.input,r.observed]);
+  const start=trace[0].time,end=trace.at(-1).time;
+  const lo=Math.min(...values),hi=Math.max(...values);
+  const left=w<560?57:89,right=w-27,top=35,bottom=h-42;
+  const x=t=>left+(t-start)/(end-start||1)*(right-left);
+  const y=v=>hi===lo?(bottom+top)/2:bottom-(v-lo)/(hi-lo)*(bottom-top);
+  const text=(v)=>String(+v.toPrecision(5));
+  function label(x,y,str,anchor='middle',cls=''){
+    add('text',{x,y,'text-anchor':anchor,class:cls,textLength:Math.min(left-14,str.length*7),'lengthAdjust':'spacingAndGlyphs'},str);
+  }
+
+  const n=w<560?4:10;
+  for(let i=0;i<=(end===start?0:n);i++){
+    const t=start+(end-start)*i/n;
+    add('line',{x1:x(t),x2:x(t),y1:top-10,y2:bottom+10,stroke:'#e0e8f2'});
+    label(x(t),bottom+29,text(t)+' s',i===n?'end':'middle');
+  }
+  for(let i=0;i<=(hi===lo?0:4);i++){
+    const v=lo+(hi-lo)*i/4;
+    add('line',{x1:left,x2:right,y1:y(v),y2:y(v),stroke:'#d6e0ed'});
+    label(left-12,y(v)+4,text(v),'end');
+  }
+  for(const [lag,color] of [[0,'#7b8fa6'],[report.delay,'#2456bf']]){
+    let path='M'+left+' '+y(trace[0].input);
+    for(let i=1;i<trace.length;i++){
+      const at=(Math.round(trace[i].time*1e6)+Math.round(lag*1e6))/1e6;
+      if(at>end)break;
+      if(trace[i].input!==trace[i-1].input)path+=' H'+x(at)+' V'+y(trace[i].input);
+    }
+    add('path',{d:path+' H'+right,stroke:color,'stroke-width':lag===0?3:3.5,fill:'none','stroke-linejoin':'round'});
+  }
+  const observed=trace.filter(r=>r.match!==null).sort((a,b)=>Number(b.match)-Number(a.match));
+  for(const r of observed){
+    const xx=x(r.time),yy=y(r.observed);
+    if(r.match)add('circle',{cx:xx,cy:yy,r:5.5,fill:'#006652',stroke:'white','stroke-width':2});
+    else{
+      add('line',{x1:xx,x2:xx,y1:yy,y2:y(r.predicted),stroke:'#b13619','stroke-dasharray':'4 4','stroke-width':2});
+      add('rect',{x:xx-6,y:yy-6,width:12,height:12,fill:'#b13619',stroke:'white','stroke-width':2,transform:'rotate(45 '+xx+' '+yy+')'});
+    }
+  }
+  const first=trace.find(r=>r.match===false);
+  if(first){
+    const at=x(first.time);
+    add('text',{x:Math.min(right-60,Math.max(left+55,at)),y:14,'text-anchor':'middle',class:'annotation'},'Miss at '+first.time+' s');
+  }
+}
+function table(){
+  const body=$('rows');body.replaceChildren();
+  for(const r of report.trace){
+    if($('filter').value==='miss'&&r.match!==false||$('filter').value==='seen'&&r.match===null)continue;
+    const tr=body.insertRow();
+    if(r.match===false)tr.className='bad';
+    for(const v of [r.line,r.time,r.input,r.observed??'—',r.predicted,r.prehistory?'Prior':r.sourceLine,r.match===null?'Skipped':r.match?'Match':'Miss'])
+      tr.insertCell().textContent=v;
+  }
+  if(!body.rows.length){const c=body.insertRow().insertCell();c.colSpan=7;c.textContent='No rows match this filter.'}
+}
+function download(id,text,type){
+  const link=$(id);
+  if(link.href)URL.revokeObjectURL(link.href);
+  link.href=URL.createObjectURL(new Blob([text],{type}));
+}
+function display(raw,opts){
+  const r=LagBounds.analyze(raw,opts);
+  data=raw;report=r;
+  const clean=raw.replace(/^\uFEFF/,'').replaceAll('\r','').trimEnd();
+  const source=clean===demo?'Synthetic step':clean===pulses?'Synthetic pulses':'Imported or edited CSV';
+  $('source').textContent=source+' · '+r.observations+' observations';
+  $('verdict').textContent=r.delay+' s '+(r.failed?'conflicts with the trace':'fits the trace');
+  const first=r.trace.find(row=>row.match===false);
+  $('explain').textContent=first?r.failed+' missed. At '+first.time+' s, expected '+first.predicted+' and observed '+first.observed+'.':'Every observed output matches within ±'+r.tolerance+'.';
+  $('caption').textContent='The model shifts the input by '+r.delay+' s. Dots and diamonds show the logged output samples. Absolute tolerance ±'+r.tolerance+'.';
+  $('ranges').textContent=r.bestMisses?'Closest delays · '+r.bestMisses+' missed':'Compatible delays';
+  $('meaning').textContent=r.bestMisses?'No delay fits every observation in this search. The highlighted delays have the fewest misses.':
+    r.compatible.length===1&&r.compatible[0].from===0&&r.compatible[0].includeFrom&&r.compatible[0].to===r.max?
+    'Every delay in this search fits. The trace does not narrow the range.':
+    'All observations agree throughout the highlighted set. Delays outside the search range were not tested.';
+  for(const id of ['choices','rail','ticks'])$(id).replaceChildren();
+  for(const id of ['choices','rail'])$(id).classList.toggle('bad',!!r.bestMisses);
+  for(const b of r.closest){
+    const btn=document.createElement('button');
+    btn.textContent=b.from===b.to?'Exactly '+b.to+' s':(b.includeFrom?'[':'(')+b.from+', '+b.to+'] s';
+    btn.onclick=()=>display(data,{...report,delay:b.to});
+    $('choices').append(btn);
+    const marker=document.createElement('span');
+    marker.style.left=100*b.from/r.max+'%';marker.style.width=100*(b.to-b.from)/r.max+'%';$('rail').append(marker);
+  }
+  const line=document.createElement('i');line.style.left=100*r.delay/r.max+'%';$('rail').append(line);
+  for(let i=0;i<=4;i++){
+    const t=document.createElement('span');t.textContent=+(r.max*i/4).toPrecision(6)+' s';$('ticks').append(t);
+  }
+  for(const k of ['delay','max','tolerance'])$(k).value=r[k];
+  $('message').textContent='';$('filter').value='all';
+  download('csv',LagBounds.csv(r),'text/csv');
+  download('json',JSON.stringify({...r,source},null,2),'application/json');
+  chart();table();
+}
+$('controls').oninput=()=>{$('message').textContent='Changes pending. Downloads use the applied settings.'};
+$('controls').onsubmit=e=>{
+  e.preventDefault();
+  try{display(data,{delay:$('delay').value,max:$('max').value,tolerance:$('tolerance').value})}
+  catch(err){$('message').textContent='Previous results kept. '+err.message}
+};
+$('filter').onchange=table;
+function draft(text){$('raw').value=text;$('error').textContent=''}
+$('edit').onclick=()=>{draft(data);$('editor').showModal()};
+$('step').onclick=()=>draft(demo);$('pulse').onclick=()=>draft(pulses);
+$('cancel').onclick=()=>$('editor').close();
+$('run').onclick=()=>{
+  try{display($('raw').value,report);$('editor').close()}
+  catch(err){$('error').textContent=err.message}
+};
+$('file').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';if(!file)return;
+  const before=$('raw').value;$('run').disabled=true;
+  try{
+    if(file.size>LagBounds.maxBytes)throw Error('Use at most 64 KiB.');
+    const raw=new TextDecoder('utf8',{fatal:true}).decode(await file.arrayBuffer());
+    if($('editor').open&&before===$('raw').value)draft(raw);
+  }catch(err){$('error').textContent=err.message}
+  finally{$('run').disabled=false}
+};
+window.addEventListener('resize',chart);
+display(demo,{});
+</script>
+</html>
